@@ -21,7 +21,7 @@ env:
 
 jobs:
   build-test:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,7 +37,7 @@ jobs:
 
   # Secret Scanning über die gesamte Git-Historie
   gitleaks:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,7 +47,7 @@ jobs:
 
   # SAST: statische Code-Analyse
   semgrep:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     container: semgrep/semgrep:1.190.0@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -57,7 +57,7 @@ jobs:
 
   # SCA + Misconfig (Repo) und Image-Scan + SBOM (Container)
   trivy:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     env:
       TRIVY: >-
         docker run --rm
