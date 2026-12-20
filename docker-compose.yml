@@ -1,0 +1,19 @@
+# Container-Härtung für alle Dienste
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  api:
+    <<: *hardened
+    build: { context: ., dockerfile: apps/api/Dockerfile }
+
+  web:
+    <<: *hardened
+    build: { context: ., dockerfile: apps/web/Dockerfile }
+    environment:
+      API_URL: http://api:3001
+    ports: ["127.0.0.1:3000:3000"]
+    tmpfs: [/app/apps/web/.next/cache]
+    depends_on: [api]
