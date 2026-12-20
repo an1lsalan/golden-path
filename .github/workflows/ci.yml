@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Minimalrechte: der Workflow darf nur lesen
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Alle Actions und Images sind auf Commit-SHA bzw. Digest gepinnt (Renovate hält sie aktuell).
+# Grund: Im März 2026 wurden fast alle Tags von aquasecurity/trivy-action auf Schadcode umgebogen.
+env:
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  GITLEAKS_IMAGE: zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+
+jobs:
+  build-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm test
+
+  # Secret Scanning über die gesamte Git-Historie
+  gitleaks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: docker run --rm -v "$PWD:/repo" "$GITLEAKS_IMAGE" git /repo --redact --verbose
+
+  # SAST: statische Code-Analyse
+  semgrep:
+    runs-on: ubuntu-24.04
+    container: semgrep/semgrep:1.190.0@sha256:7addb2e70ff1a67e571b3b5ace219c6148b3cb0ba533008a6e1cf5d6ef164402
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: semgrep scan --config p/default --config p/typescript --config p/nextjs --error
+
+  # SCA + Misconfig (Repo) und Image-Scan + SBOM (Container)
+  trivy:
+    runs-on: ubuntu-24.04
+    env:
+      TRIVY: >-
+        docker run --rm
+        -v /var/run/docker.sock:/var/run/docker.sock
+        -v ${{ github.workspace }}:/src -w /src
+        -v trivy-cache:/root/.cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Abhängigkeiten, Dockerfiles und Secrets im Repo
+        run: $TRIVY "$TRIVY_IMAGE" fs --scanners vuln,misconfig,secret --severity HIGH,CRITICAL --exit-code 1 .
+      - name: Images bauen
+        run: |
+          docker build -f apps/api/Dockerfile -t api:ci .
+          docker build -f apps/web/Dockerfile -t web:ci .
+      - name: Images scannen und SBOM erzeugen
+        run: |
+          mkdir -p sbom
+          for app in api web; do
+            $TRIVY "$TRIVY_IMAGE" image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$app:ci"
+            $TRIVY "$TRIVY_IMAGE" image --format cyclonedx --output "sbom/$app.cdx.json" "$app:ci"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom/

@@ -1,0 +1,10 @@
+packages:
+  - apps/*
+
+# Supply-Chain-Schutz (von Semgrep geprüft):
+# neue Paketversionen erst nach 7 Tagen installieren – kompromittierte Pakete werden meist vorher entdeckt
+minimumReleaseAge: 10080
+# kein Update darf Sicherheitsmerkmale (z. B. Provenance) verlieren
+trustPolicy: no-downgrade
+# transitive Abhängigkeiten nur aus der Registry, nicht aus Git/URLs
+blockExoticSubdeps: true
